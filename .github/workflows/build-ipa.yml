@@ -1,0 +1,59 @@
+name: Build SIJAN C10 IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Reassemble source
+        run: |
+          cat sijan.part01 sijan.part02 sijan.part03 sijan.part04 sijan.part05 sijan.part06 > /tmp/sijan-source.zip
+          unzip -q /tmp/sijan-source.zip -d "$RUNNER_TEMP/src"
+          ls -la "$RUNNER_TEMP/src"
+          cd "$RUNNER_TEMP/src/M7C10-main"
+          chmod +x build.sh tests/*.sh
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          swiftc --version
+
+      - name: Test and build
+        run: |
+          set -o pipefail
+          cd "$RUNNER_TEMP/src/M7C10-main"
+          WQFILES_FINAL_IPA="$GITHUB_WORKSPACE/SIJAN-C10.ipa" ./build.sh 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Upload IPA artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SIJAN-C10-ipa
+          path: SIJAN-C10.ipa
+          if-no-files-found: error
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+
+      - name: Publish release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="ipa-run-${{ github.run_number }}"
+          gh release create "$TAG" SIJAN-C10.ipa --target "$GITHUB_SHA" --title "SIJAN C10 IPA (run ${{ github.run_number }})" --notes "SIJAN C10 1.2.0 build from workflow run ${{ github.run_id }}. Re-sign with your own profile to install." --latest
